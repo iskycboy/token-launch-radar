@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/token-radar-01/iskycboy/token-launch-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/iskycboy/token-launch-radar/reward.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-A token launch radar: it reads one sealed DefiLlama snapshot of the protocol universe, finds the protocols that record no token yet, ranks them by an implied launch value derived from the snapshot's own figures — each protocol's TVL times the median market-cap/TVL multiple of the traded tokens in its own category, adjusted for seven-day growth, age without a token, and chain breadth — and hands in a static dashboard with the ranked board, a detail view and a farm plan for every protocol. Model `radar-2`; no protocol name is ever special-cased.
+A token launch radar: it reads one sealed DefiLlama snapshot of the protocol universe, finds the protocols that record no token yet, ranks them by an expected launch value fitted to the snapshot's own figures — each protocol's TVL times the de-adjusted median market-cap/TVL multiple of the traded tokens in its own category (shrunk toward the global median), times the adjustment weights a two-fold held-out search chose, times launch odds taken from the token-bearing share of its category, age band and TVL band peers — and hands in a static dashboard with the ranked board, an integrity strip, a detail view with a costed farm verdict, and a farm plan for every protocol. Model `radar-3`; no protocol name is ever special-cased.
 
 ## Run it
 

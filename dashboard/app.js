@@ -1,7 +1,8 @@
-// Token Launch Radar — dashboard (model radar-2).
+// Token Launch Radar — dashboard (model radar-3).
 // Reads window.RADAR (written beside dashboard/ by main.ts) and renders the ranked board, a
-// filterable and sortable table, a per-protocol detail view with the model's own arithmetic and
-// the protocol's farm plan, a comparison tab for protocols whose token already trades, and the
+// filterable and sortable table, a per-protocol detail view with the model's own arithmetic,
+// the launch odds from the peers' record, a costed farm verdict and the protocol's farm plan,
+// a data-integrity strip, a comparison tab for protocols whose token already trades, and the
 // method in plain words. No network: every byte it shows is in data.js.
 (function () {
   'use strict';
@@ -32,17 +33,19 @@
   function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
 
   // The model, recomputed in the page from the row's own figures, so the number on screen can be
-  // checked against board.json: implied = TVL x category multiple x growth x maturity x breadth.
-  // The multiple is the median market-cap/TVL of the tokens that already trade in the row's
-  // category (or of all traded tokens when the category has too few), computed by lib/model.ts
-  // from the same snapshot and carried in the row.
+  // checked against board.json: expected = TVL x fitted category multiple x fitted growth x
+  // maturity x breadth x launch odds. The constants in DATA.model are the ones the two-fold
+  // held-out fit chose (see the method section); the multiple is the de-adjusted median
+  // market-cap/TVL of the tokens that already trade in the row's category, shrunk toward the
+  // global median, computed by lib/model.ts from the same snapshot and carried in the row.
   function impliedOf(row) {
     var growth = clamp(row.change_7d === null || row.change_7d === undefined ? 0 : row.change_7d, M.growth_floor, M.growth_cap);
     var growthMult = clamp(1 + (growth / 100) * M.growth_weight, 0.6, 1.35);
     var age = row.age_days === null || row.age_days === undefined ? M.unknown_age_days : row.age_days;
     var maturity = M.maturity_floor + (clamp(age, 0, M.maturity_days) / M.maturity_days) * M.maturity_range;
     var breadth = 1 + M.breadth_per_chain * Math.min(Math.max(row.chains.length - 1, 0), M.breadth_max_extra);
-    return Math.max(1, Math.round(row.tvl_usd * row.multiple * growthMult * maturity * breadth));
+    var raw = Math.max(1, Math.round(row.tvl_usd * row.multiple * growthMult * maturity * breadth));
+    return Math.max(1, Math.round(raw * row.token_odds));
   }
 
   function el(tag, attrs) {
@@ -244,7 +247,8 @@
       el('thead', null, el('tr', null,
         sortHead('#', 'rank', true), sortHead('Protocol', 'name'), el('th', { text: 'Category' }),
         el('th', { text: 'Chains' }), sortHead('TVL', 'tvl_usd', true), sortHead('7d', 'change_7d', true),
-        sortHead('Implied value', 'implied_value_usd', true), sortHead('Ready', 'readiness', true))),
+        sortHead('Expected value', 'implied_value_usd', true), sortHead('Odds', 'token_odds', true),
+        sortHead('Ready', 'readiness', true), el('th', { text: 'Verdict' }))),
       el('tbody', null, rows.map(function (r) {
         return el('tr', { class: state.selected === r.slug ? 'selected' : '', onclick: function () { state.selected = r.slug; renderTable(); renderDetail(); } },
           el('td', { class: 'num', text: String(r.rank) }),
@@ -256,7 +260,9 @@
           el('td', { class: 'num', text: fmtUsd(r.tvl_usd) }),
           el('td', { class: 'num ' + (r.change_7d > 0 ? 'pos' : r.change_7d < 0 ? 'neg' : ''), text: fmtPct(r.change_7d) }),
           el('td', { class: 'num', text: fmtUsd(r.implied_value_usd) }),
-          el('td', { class: 'num' }, el('span', { class: 'ready' }, el('i', { style: 'width:' + r.readiness + '%' })), String(r.readiness)));
+          el('td', { class: 'num', text: Math.round(r.token_odds * 100) + '%' }),
+          el('td', { class: 'num' }, el('span', { class: 'ready' }, el('i', { style: 'width:' + r.readiness + '%' })), String(r.readiness)),
+          el('td', null, el('span', { class: 'chip', text: r.farm_verdict.tier })));
       })));
     tableHost.appendChild(table);
     var count = document.querySelector('.controls .count');
@@ -278,32 +284,61 @@
       el('p', { class: 'sub', text: r.slug + ' · ' + (r.category || 'uncategorised') + ' · on ' + r.chains.join(', ') +
         ' · tracked by DefiLlama for ' + fmtAge(r.age_days) + ' with no token recorded' + (r.watchlist ? ' · on the house watchlist' : ' · early find below the watchlist floor') }),
       el('div', { class: 'grid' },
-        el('div', { class: 'cell' }, el('b', { text: fmtUsd(r.implied_value_usd) }), el('span', { text: 'implied launch value' })),
+        el('div', { class: 'cell' }, el('b', { text: fmtUsd(r.implied_value_usd) }), el('span', { text: 'expected launch value' })),
+        el('div', { class: 'cell' }, el('b', { text: fmtUsd(r.raw_launch_value_usd) }), el('span', { text: 'raw value if it launches' })),
+        el('div', { class: 'cell' }, el('b', { text: Math.round(r.token_odds * 100) + '%' }), el('span', { text: 'launch odds (peers)' })),
         el('div', { class: 'cell' }, el('b', { text: fmtUsd(r.tvl_usd) }), el('span', { text: 'TVL in snapshot' })),
-        el('div', { class: 'cell' }, el('b', { text: r.multiple.toFixed(2) + 'x' }), el('span', { text: 'category multiple' })),
+        el('div', { class: 'cell' }, el('b', { text: r.multiple.toFixed(2) + 'x' }), el('span', { text: 'fitted category multiple' })),
         el('div', { class: 'cell' }, el('b', { text: String(r.readiness) + ' / 100' }), el('span', { text: 'launch readiness' }))),
       el('h3', { text: 'How this value is derived' }),
-      el('p', { class: 'formula', text: 'implied = TVL ' + fmtUsd(r.tvl_usd) + ' x multiple ' + r.multiple.toFixed(3) +
+      el('p', { class: 'formula', text: 'expected = TVL ' + fmtUsd(r.tvl_usd) + ' x multiple ' + r.multiple.toFixed(3) +
         ' (' + r.multiple_source + ') x growth ' + r.growth_multiplier.toFixed(3) + ' (7d ' + fmtPct(r.change_7d) +
         ') x maturity ' + r.maturity_multiplier.toFixed(3) + ' (age ' + fmtAge(r.age_days) + ') x breadth ' +
-        r.breadth_multiplier.toFixed(3) + ' (' + r.chains.length + ' chain' + (r.chains.length === 1 ? '' : 's') + ') = ' +
-        fmtUsd(r.implied_value_usd) + (check === r.implied_value_usd ? ' — recomputed in this page, matches board.json.' : '') }),
+        r.breadth_multiplier.toFixed(3) + ' (' + r.chains.length + ' chain' + (r.chains.length === 1 ? '' : 's') + ') x launch odds ' +
+        r.token_odds.toFixed(3) + ' = ' + fmtUsd(r.implied_value_usd) + (check === r.implied_value_usd ? ' — recomputed in this page, matches board.json.' : '') }),
+      el('h3', { text: 'Launch odds — the peers\u2019 record' }),
+      el('p', { class: 'formula', text: 'Of the protocols in this snapshot, the share that already carry a token is ' +
+        Math.round(r.odds_category * 100) + '% in ' + (r.category || 'its category') + ', ' + Math.round(r.odds_age_band * 100) +
+        '% in its age band and ' + Math.round(r.odds_tvl_band * 100) + '% in its TVL band (each shrunk toward the global ' +
+        'share). Combined in logit space (category 0.5, age 0.3, TVL 0.2): ' + Math.round(r.token_odds * 100) +
+        '%. A peer prevalence, not a promise.' }),
+      el('h3', { text: 'Farm verdict — costed' }),
+      el('p', { class: 'formula', text: r.farm_verdict.tier + ': ' + r.farm_verdict.rationale }),
+      el('h3', { text: 'Data integrity — this row' }),
+      el('p', { class: 'formula', text: r.data_flags.join(' · ') }),
       el('h3', { text: 'Farm plan' }),
       el('ol', null, steps.map(function (s) { return el('li', { text: s }); }))));
+  }
+
+  function integrityStrip() {
+    var I = DATA.integrity;
+    var V = DATA.validation;
+    return el('section', { class: 'method' },
+      el('h2', { text: 'Integrity strip — what the data can and cannot carry' }),
+      el('p', { text: 'Snapshot coverage: ' + I.protocols + ' protocols, ' + I.traded_comps + ' traded comps the multiples are fitted on, ' +
+        I.pre_token + ' pre-token. ' + I.with_listed_at_pct + '% record a listing date, ' + I.with_change_7d_pct + '% a 7-day change, ' +
+        I.multi_chain_pct + '% run on more than one chain. ' + Math.round(I.global_token_share * 100) + '% of all protocols already carry a token.' }),
+      el('p', { text: 'Held-out fit: the value terms were grid-searched on the traded comps and tested held-out twice (two folds, every comp tested in both roles). ' +
+        'Fitted constants — growth weight ' + M.growth_weight + ', maturity range ' + M.maturity_range + ', breadth ' + M.breadth_per_chain +
+        ' per chain, shrinkage k=' + M.shrinkage_k + ' — reach a mean |ln error| of ' + V.fitted_mean_abs_log_err + ' against radar-2\u2019s hand-set ' +
+        V.baseline_mean_abs_log_err + '; a typical comp is still off by a factor of about ' + V.typical_factor_fitted + 'x, so treat values as a ranking, not a price.' }),
+      I.warnings.map(function (w) { return el('p', { text: '⚠ ' + w }); }));
   }
 
   function method() {
     return el('section', { class: 'method' },
       el('h2', { text: 'The method — model ' + DATA.model_version }),
       el('p', { text: 'Source: ' + DATA.source + '. The board covers all ' + DATA.watchlist_size + ' watchlist protocols (TVL at or above ' + fmtUsd(DATA.floor_usd) + ', no token recorded, not a wrapped or staked product of a traded token) plus ' + DATA.early_size + ' early finds below that floor chosen by TVL.' }),
-      el('p', null, 'Implied value = ', el('code', { text: 'TVL x category multiple x growth x maturity x breadth' }),
-        ' The multiple is the trimmed median market-cap/TVL of the protocols in the same category whose token already trades (the global median when a category has fewer than three), clamped to 0.05x–3x. Growth follows the seven-day TVL change, maturity follows the days tracked with no token, breadth follows the chain count. No name is special-cased; the same function scores every row, and this page recomputes each value from the row\u2019s own figures.'),
-      el('p', { text: 'Readiness (0–100) mixes age without a token, size against the floor, seven-day momentum and chain breadth. It is shown for triage only — rank is implied value alone. A protocol here records no token on DefiLlama; that is the record, not proof none exists. An implied value is this radar\u2019s claim about what a launch would be worth if the record held — not a prediction that a token will come.' }));
+      el('p', null, 'Expected launch value = ', el('code', { text: 'TVL x fitted category multiple x fitted adjustments x launch odds' }),
+        ' The multiple is the median of the de-adjusted market-cap/TVL ratios of the traded tokens in the same category, shrunk toward the global median in log space (k=' + M.shrinkage_k + ') and clamped to 0.05x–3x. Every adjustment weight was fitted by two-fold held-out validation on the traded comps, not set by hand: on this snapshot a small growth weight survives and maturity and breadth shrink to zero, because out of sample they explain the traded record no better than chance — so they no longer move the value. No name is special-cased; the same function scores every row, and this page recomputes each value from the row\u2019s own figures.'),
+      el('p', { text: 'Launch odds are the peers\u2019 record: the token-bearing share of the protocol\u2019s category, age band and TVL band, each shrunk toward the global share and combined in logit space. The board ranks by the odds-weighted (expected) value; the raw value if a launch happens is shown beside it in every detail view.' }),
+      el('p', { text: 'Readiness (0–100) mixes age without a token, size against the floor, seven-day momentum and chain breadth. It is shown for triage and for the farm verdict only — rank is expected value alone. Each verdict prices its own plan (capital locked, about 7 transactions at the first chain\u2019s gas midpoint, 4 weeks): high gas with low odds is told to watch, not to farm. A protocol here records no token on DefiLlama; that is the record, not proof none exists. An expected value is this radar\u2019s claim about what a launch would be worth if the record held — not a prediction that a token will come.' }));
   }
 
   function render() {
     app.textContent = '';
     app.appendChild(header());
+    app.appendChild(integrityStrip());
     app.appendChild(controls(visible().length));
     app.appendChild(tabs());
     app.appendChild(tableHost);
